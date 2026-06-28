@@ -49,6 +49,37 @@ import uniffi.codex_mobile_client.threadPermissionsAreAuthoritative
 class LocalAccountLoginRequiredException(val serverId: String) :
     IllegalStateException("Local account login is required.")
 
+internal suspend fun <T> runWithSingleReconnectOnDisconnected(
+    operation: suspend () -> T,
+    reconnect: suspend () -> Unit,
+): T {
+    try {
+        return operation()
+    } catch (error: Exception) {
+        if (!isReconnectableDisconnectedTransport(error)) {
+            throw error
+        }
+        reconnect()
+    }
+
+    return operation()
+}
+
+internal fun isReconnectableDisconnectedTransport(error: Throwable): Boolean {
+    var current: Throwable? = error
+    while (current != null) {
+        val message = current.message.orEmpty().lowercase()
+        if ("transport error" in message && "disconnected" in message) {
+            return true
+        }
+        if ("ssh session disconnected" in message) {
+            return true
+        }
+        current = current.cause
+    }
+    return false
+}
+
 /**
  * Central app state singleton. Thin wrapper over Rust [AppStore] — all business
  * logic, reconciliation, and state management lives in Rust.
@@ -760,14 +791,48 @@ class AppModel private constructor(context: android.content.Context) {
         payload: AppComposerPayload,
     ) {
         restoreStoredLocalAuthIfNeeded(key.serverId, reason = "startTurn")
+        val request = payload.toAppStartTurnRequest(key.threadId)
 
         try {
-            store.startTurn(key, payload.toAppStartTurnRequest(key.threadId))
+            runWithSingleReconnectOnDisconnected(
+                operation = {
+                    store.startTurn(key, request)
+                },
+                reconnect = {
+                    reconnectSavedServerForRequest(key.serverId, reason = "startTurn")
+                },
+            )
             _lastError.value = null
         } catch (e: Exception) {
             _lastError.value = e.message
             throw e
         }
+    }
+
+    private suspend fun reconnectSavedServerForRequest(serverId: String, reason: String) {
+        LLog.w(
+            "AppModel",
+            "request transport disconnected; reconnecting saved server",
+            fields = mapOf(
+                "serverId" to serverId,
+                "reason" to reason,
+            ),
+        )
+        val servers = SavedServerStore.load(appContext).map { it.toRecord(appContext) }
+        reconnectController.setMultiClankerAndQuicEnabled(true)
+        reconnectController.syncSavedServers(servers)
+        reconnectController.notifyNetworkChange()
+        val result = reconnectController.reconnectServer(serverId)
+        if (result.needsLocalAuthRestore) {
+            restoreStoredLocalAuthState(result.serverId)
+            runCatching { refreshSessions(listOf(result.serverId)) }
+        }
+        if (!result.success) {
+            val message = result.errorMessage ?: "unknown error"
+            throw IllegalStateException("Reconnect failed for $serverId: $message")
+        }
+        refreshSnapshot()
+        persistAlleycatSecretKeyIfNeeded()
     }
 
     suspend fun externalResumeThread(
