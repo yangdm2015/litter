@@ -567,7 +567,22 @@ fn merge_paged_turns(
     let existing_item_ids: HashSet<String> =
         thread.items.iter().map(|item| item.id.clone()).collect();
 
-    let mut new_items: Vec<HydratedConversationItem> = Vec::new();
+    let existing_oldest_turn_id = thread
+        .items
+        .iter()
+        .filter_map(|item| item.source_turn_id.as_deref())
+        .next()
+        .map(str::to_string);
+    let existing_newest_turn_id = thread
+        .items
+        .iter()
+        .rev()
+        .filter_map(|item| item.source_turn_id.as_deref())
+        .next()
+        .map(str::to_string);
+
+    let mut prepend_items: Vec<HydratedConversationItem> = Vec::new();
+    let mut append_items: Vec<HydratedConversationItem> = Vec::new();
     for group in turns_in_page {
         let group_turn_id = group.first().and_then(|item| item.source_turn_id.clone());
         let incoming_item_ids: HashSet<String> = group.iter().map(|item| item.id.clone()).collect();
@@ -623,6 +638,13 @@ fn merge_paged_turns(
         {
             prune_replayed_live_span(thread, &group_user_keys, &incoming_item_ids);
         }
+
+        let append_desc_group = matches!(direction, AppTurnsSortDirection::Descending)
+            && group_turn_id
+                .as_deref()
+                .zip(existing_newest_turn_id.as_deref())
+                .is_some_and(|(incoming, newest)| incoming > newest);
+        let mut group_items = Vec::new();
         for item in group {
             if existing_item_ids.contains(&item.id) || replaced_item_ids.contains(&item.id) {
                 continue;
@@ -644,20 +666,30 @@ fn merge_paged_turns(
                 }
                 continue;
             }
-            new_items.push(item);
+            group_items.push(item);
+        }
+
+        if matches!(direction, AppTurnsSortDirection::Descending)
+            && existing_oldest_turn_id.is_some()
+            && !append_desc_group
+        {
+            prepend_items.extend(group_items);
+        } else {
+            append_items.extend(group_items);
         }
     }
 
-    // For Desc direction the `next_cursor` points at older turns; prepend new
-    // items before existing ones since our store is chronological ascending.
-    // For Asc direction (future use) append.
+    // Desc pages can be older-page fetches or latest refresh pages. Keep the
+    // store chronological by placing older groups before the current window
+    // and newer groups after it.
     if matches!(direction, AppTurnsSortDirection::Descending) {
-        let mut merged = new_items;
+        let mut merged = prepend_items;
         merged.extend(thread.items.iter().cloned());
+        merged.extend(append_items);
         thread.items = merged;
         thread.older_turns_cursor = page.next_cursor.clone();
     } else {
-        thread.items.extend(new_items);
+        thread.items.extend(append_items);
     }
     thread.initial_turns_loaded = true;
 }
@@ -1060,6 +1092,48 @@ mod tests {
         );
         assert!(thread.older_turns_cursor.is_none());
         assert!(thread.initial_turns_loaded);
+    }
+
+    #[test]
+    fn merge_paged_turns_appends_newer_desc_refresh_page() {
+        let mut thread = test_thread_snapshot();
+        thread.items = vec![
+            item_with_turn("turn-1", "i1"),
+            item_with_turn("turn-2", "i2"),
+            item_with_turn("turn-3", "i3"),
+        ];
+        thread.initial_turns_loaded = true;
+        thread.older_turns_cursor = Some("cursor-older-before-refresh".to_string());
+        let page = AppListThreadTurnsResponse {
+            // Desc refresh page overlaps turn-3 and carries newer turns.
+            turns: vec![
+                item_with_turn("turn-5", "i5"),
+                item_with_turn("turn-4", "i4"),
+                item_with_turn("turn-3", "i3-dup"),
+            ],
+            next_cursor: Some("cursor-older-after-refresh".to_string()),
+            backwards_cursor: None,
+        };
+        merge_paged_turns(&mut thread, &page, AppTurnsSortDirection::Descending);
+        let ids: Vec<Option<String>> = thread
+            .items
+            .iter()
+            .map(|item| item.source_turn_id.clone())
+            .collect();
+        assert_eq!(
+            ids,
+            vec![
+                Some("turn-1".to_string()),
+                Some("turn-2".to_string()),
+                Some("turn-3".to_string()),
+                Some("turn-4".to_string()),
+                Some("turn-5".to_string()),
+            ]
+        );
+        assert_eq!(
+            thread.older_turns_cursor.as_deref(),
+            Some("cursor-older-after-refresh")
+        );
     }
 
     #[test]
