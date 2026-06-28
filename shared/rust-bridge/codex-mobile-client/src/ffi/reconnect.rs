@@ -690,6 +690,7 @@ mod tests {
             alleycat_node_id: None,
             alleycat_token: None,
             alleycat_relay: None,
+            alleycat_direct_addresses: Vec::new(),
             alleycat_agent_name: None,
             alleycat_agent_wire: None,
         };
@@ -746,6 +747,7 @@ mod tests {
             alleycat_node_id: None,
             alleycat_token: None,
             alleycat_relay: None,
+            alleycat_direct_addresses: Vec::new(),
             alleycat_agent_name: None,
             alleycat_agent_wire: None,
         };

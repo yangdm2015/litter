@@ -35,6 +35,7 @@ pub(crate) async fn open(
         node_id,
         token,
         relay,
+        direct_addresses: Vec::new(),
         host_name: None,
     };
     let (stream, session) =

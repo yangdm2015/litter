@@ -22,9 +22,8 @@ name = "kittylitter"
 path = "src/main.rs"
 
 [dependencies]
-# Tracks dnakov/alleycat main. `./tools/scripts/update-alleycat-main.sh`
-# refreshes Cargo.lock to whatever `main` points at before build/release lanes.
-alleycat = { git = "https://github.com/dnakov/alleycat.git", branch = "main" }
+# Tracks the temporary fork branch that adds direct_addresses to Alleycat pair payloads.
+alleycat = { git = "https://github.com/yangdm2015/alleycat.git", branch = "codex/10-lan-direct-addrs" }
 anyhow = "1"
 
 # cargo-dist builds with `cargo build --profile dist`. Mirrors the

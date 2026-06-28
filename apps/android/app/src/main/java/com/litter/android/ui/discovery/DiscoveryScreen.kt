@@ -906,6 +906,7 @@ fun DiscoveryScreen(
                             displayName = result.displayName,
                             nodeId = result.nodeId,
                             relay = result.params.relay,
+                            directAddresses = result.params.directAddresses,
                             agentName = result.agentName,
                             agentWire = alleycatWireStorageValue(result.agentWire),
                         )

@@ -381,6 +381,9 @@ fun AlleycatAddServerSheet(
                 params.relay?.takeIf { it.isNotBlank() }?.let {
                     PreviewRow("relay", it)
                 }
+                params.directAddresses.takeIf { it.isNotEmpty() }?.let {
+                    PreviewRow("direct", it.joinToString(", "))
+                }
                 params.hostName?.takeIf { it.isNotBlank() }?.let {
                     PreviewRow("host", it)
                 }

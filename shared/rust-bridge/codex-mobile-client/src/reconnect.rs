@@ -41,6 +41,7 @@ pub struct SavedServerRecord {
     pub alleycat_node_id: Option<String>,
     pub alleycat_token: Option<String>,
     pub alleycat_relay: Option<String>,
+    pub alleycat_direct_addresses: Vec<String>,
     pub alleycat_agent_name: Option<String>,
     pub alleycat_agent_wire: Option<String>,
 }
@@ -315,6 +316,7 @@ pub(crate) fn compute_reconnect_plan_with_slingshot(
                     node_id: node_id.clone(),
                     token: token.clone(),
                     relay: server.alleycat_relay.clone(),
+                    direct_addresses: server.alleycat_direct_addresses.clone(),
                     host_name: None,
                 },
                 agent_name: agent_name.clone(),
@@ -921,6 +923,7 @@ mod tests {
             alleycat_node_id: None,
             alleycat_token: None,
             alleycat_relay: None,
+            alleycat_direct_addresses: Vec::new(),
             alleycat_agent_name: None,
             alleycat_agent_wire: None,
         }
@@ -1124,6 +1127,7 @@ mod tests {
         s.alleycat_node_id = Some("node123".into());
         s.alleycat_token = Some("token123".into());
         s.alleycat_relay = Some("https://relay.example".into());
+        s.alleycat_direct_addresses = vec!["10.255.215.120:63961".into()];
         s.alleycat_agent_name = Some("pi".into());
         s.alleycat_agent_wire = Some("jsonl".into());
         s.websocket_url = Some("wss://should-not-win.example/ws".into());
@@ -1143,6 +1147,7 @@ mod tests {
                 assert_eq!(params.node_id, "node123");
                 assert_eq!(params.token, "token123");
                 assert_eq!(params.relay.as_deref(), Some("https://relay.example"));
+                assert_eq!(params.direct_addresses, vec!["10.255.215.120:63961"]);
                 assert_eq!(agent_name, "pi");
                 assert_eq!(wire, AlleycatAgentWire::Jsonl);
             }

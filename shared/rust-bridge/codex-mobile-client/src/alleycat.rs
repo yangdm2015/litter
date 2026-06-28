@@ -1,3 +1,4 @@
+use std::net::SocketAddr;
 use std::pin::Pin;
 use std::str::FromStr;
 use std::sync::Arc;
@@ -29,6 +30,7 @@ pub struct ParsedPairPayload {
     pub node_id: String,
     pub token: String,
     pub relay: Option<String>,
+    pub direct_addresses: Vec<String>,
     pub host_name: Option<String>,
 }
 
@@ -294,6 +296,8 @@ struct PairPayloadWire {
     node_id: String,
     token: String,
     relay: Option<String>,
+    #[serde(default)]
+    direct_addresses: Vec<String>,
     #[serde(default, alias = "hostname", alias = "display_name", alias = "name")]
     host_name: Option<String>,
 }
@@ -453,13 +457,32 @@ pub fn parse_pair_payload(json: &str) -> Result<ParsedPairPayload, AlleycatError
             AlleycatError::InvalidPayload(format!("invalid relay URL: {error}"))
         })?;
     }
+    let direct_addresses = parse_direct_addresses(wire.direct_addresses)?;
     Ok(ParsedPairPayload {
         version: wire.v,
         node_id: wire.node_id,
         token: wire.token,
         relay: wire.relay,
+        direct_addresses,
         host_name: normalize_optional_host_name(wire.host_name),
     })
+}
+
+fn parse_direct_addresses(addresses: Vec<String>) -> Result<Vec<String>, AlleycatError> {
+    let mut parsed = Vec::new();
+    for address in addresses {
+        let trimmed = address.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        SocketAddr::from_str(trimmed).map_err(|error| {
+            AlleycatError::InvalidPayload(format!("invalid direct address {trimmed:?}: {error}"))
+        })?;
+        if !parsed.iter().any(|existing| existing == trimmed) {
+            parsed.push(trimmed.to_string());
+        }
+    }
+    Ok(parsed)
 }
 
 fn normalize_optional_host_name(host_name: Option<String>) -> Option<String> {
@@ -680,7 +703,19 @@ async fn open_stream_on(
         })?;
         addr = addr.with_relay_url(relay);
     }
-    info!("alleycat: connecting node_id={}", params.node_id);
+    for direct_address in &params.direct_addresses {
+        let direct_address = SocketAddr::from_str(direct_address).map_err(|error| {
+            AlleycatError::InvalidPayload(format!(
+                "invalid direct address {direct_address:?}: {error}"
+            ))
+        })?;
+        addr = addr.with_ip_addr(direct_address);
+    }
+    info!(
+        "alleycat: connecting node_id={} direct_addresses={}",
+        params.node_id,
+        params.direct_addresses.len()
+    );
     let conn = endpoint
         .connect(addr, ALLEYCAT_ALPN)
         .await
@@ -949,7 +984,35 @@ mod tests {
         assert_eq!(parsed.node_id, key.public().to_string());
         assert_eq!(parsed.token, "deadbeef");
         assert_eq!(parsed.relay.as_deref(), Some("https://relay.example.com"));
+        assert!(parsed.direct_addresses.is_empty());
         assert_eq!(parsed.host_name.as_deref(), Some("studio.local"));
+    }
+
+    #[test]
+    fn parse_pair_payload_preserves_direct_addresses() {
+        let key = iroh::SecretKey::generate();
+        let json = format!(
+            r#"{{"v":1,"node_id":"{}","token":"deadbeef","direct_addresses":["10.255.215.120:63961","192.168.31.119:63961"]}}"#,
+            key.public()
+        );
+
+        let parsed = parse_pair_payload(&json).expect("parse");
+
+        assert_eq!(
+            parsed.direct_addresses,
+            vec!["10.255.215.120:63961", "192.168.31.119:63961"]
+        );
+    }
+
+    #[test]
+    fn parse_pair_payload_rejects_invalid_direct_address() {
+        let key = iroh::SecretKey::generate();
+        let json = format!(
+            r#"{{"v":1,"node_id":"{}","token":"deadbeef","direct_addresses":["10.255.215.120"]}}"#,
+            key.public()
+        );
+        let err = parse_pair_payload(&json).unwrap_err().to_string();
+        assert!(err.contains("invalid direct address"));
     }
 
     #[test]

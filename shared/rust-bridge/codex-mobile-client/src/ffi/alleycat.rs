@@ -12,6 +12,7 @@ pub struct AppAlleycatPairPayload {
     pub node_id: String,
     pub token: String,
     pub relay: Option<String>,
+    pub direct_addresses: Vec<String>,
     pub host_name: Option<String>,
 }
 
@@ -118,6 +119,7 @@ impl From<AppAlleycatPairPayload> for ParsedPairPayload {
             node_id: value.node_id,
             token: value.token,
             relay: value.relay,
+            direct_addresses: value.direct_addresses,
             host_name: value.host_name,
         }
     }
@@ -130,6 +132,7 @@ impl From<ParsedPairPayload> for AppAlleycatPairPayload {
             node_id: value.node_id,
             token: value.token,
             relay: value.relay,
+            direct_addresses: value.direct_addresses,
             host_name: value.host_name,
         }
     }

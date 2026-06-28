@@ -32,6 +32,7 @@ data class SavedServer(
     val alleycatHost: String? = null,
     val alleycatNodeId: String? = null,
     val alleycatRelay: String? = null,
+    val alleycatDirectAddresses: List<String> = emptyList(),
     val alleycatAgentName: String? = null,
     val alleycatAgentWire: String? = null,
 ) {
@@ -69,6 +70,9 @@ data class SavedServer(
         alleycatHost?.let { put("alleycatHost", it) }
         alleycatNodeId?.let { put("alleycatNodeId", it) }
         alleycatRelay?.let { put("alleycatRelay", it) }
+        if (alleycatDirectAddresses.isNotEmpty()) {
+            put("alleycatDirectAddresses", JSONArray(alleycatDirectAddresses))
+        }
         alleycatAgentName?.let { put("alleycatAgentName", it) }
         alleycatAgentWire?.let { put("alleycatAgentWire", it) }
     }
@@ -234,6 +238,14 @@ data class SavedServer(
             alleycatHost = if (obj.has("alleycatHost")) obj.getString("alleycatHost") else null,
             alleycatNodeId = obj.optString("alleycatNodeId").ifBlank { null },
             alleycatRelay = obj.optString("alleycatRelay").ifBlank { null },
+            alleycatDirectAddresses = buildList {
+                val addresses = obj.optJSONArray("alleycatDirectAddresses")
+                if (addresses != null) {
+                    for (index in 0 until addresses.length()) {
+                        addresses.optString(index).trim().takeIf { it.isNotEmpty() }?.let { add(it) }
+                    }
+                }
+            },
             alleycatAgentName = obj.optString("alleycatAgentName").ifBlank { null },
             alleycatAgentWire = obj.optString("alleycatAgentWire").ifBlank { null },
         )
@@ -280,6 +292,7 @@ fun SavedServer.toRecord(context: Context? = null) = SavedServerRecord(
     alleycatNodeId = alleycatNodeId,
     alleycatToken = alleycatNodeId?.let { nodeId -> context?.let { AlleycatCredentialStore(it).loadToken(nodeId) } },
     alleycatRelay = alleycatRelay,
+    alleycatDirectAddresses = alleycatDirectAddresses,
     alleycatAgentName = alleycatAgentName,
     alleycatAgentWire = alleycatAgentWire,
 )
@@ -367,6 +380,7 @@ object SavedServerStore {
         displayName: String,
         nodeId: String,
         relay: String?,
+        directAddresses: List<String> = emptyList(),
         agentName: String,
         agentWire: String,
     ) {
@@ -382,6 +396,7 @@ object SavedServerStore {
             rememberedByUser = true,
             alleycatNodeId = nodeId,
             alleycatRelay = relay,
+            alleycatDirectAddresses = directAddresses,
             alleycatAgentName = agentName,
             alleycatAgentWire = agentWire,
         )
